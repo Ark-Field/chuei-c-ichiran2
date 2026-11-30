@@ -972,8 +972,18 @@ def get_compact_2char_column_config() -> dict:
             width=char_to_px(2.0, min_px=46),
             pinned=True,
         ),
-        "見本日": st.column_config.TextColumn("見本", width=char_to_px(2.5, min_px=52), help="見本日（1126, 125, 11/26）"),
-        "配本日": st.column_config.TextColumn("配本", width=char_to_px(2.5, min_px=52), help="配本日（1126, 125, 11/26）"),
+        "見本日": st.column_config.TextColumn(
+            "見本",
+            width=char_to_px(2.5, min_px=52),
+            help="見本日（1126, 125, 11/26）",
+            pinned=True,
+        ),
+        "配本日": st.column_config.TextColumn(
+            "配本",
+            width=char_to_px(2.5, min_px=52),
+            help="配本日（1126, 125, 11/26）",
+            pinned=True,
+        ),
         "出版社名": st.column_config.TextColumn(
             "出版",
             disabled=True,
