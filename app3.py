@@ -137,6 +137,7 @@ APP_ID = 34  # DB対象アプリID
 # ==========================================
 # 4. 判型ソート順定義 ＆ 日付・文字列便利関数
 # ==========================================
+# 通常の判型ソート順（出版社一覧表で使用）
 FORMAT_ORDER_LIST = [
     "新書変", "新書", "文庫", "I・G", "Jr新", "少文", "単行", "判",
     "A4", "B4", "A5", "B5", "A6", "B6", "A7", "B7", "B20", "AB判",
@@ -149,13 +150,37 @@ FORMAT_ORDER_LIST = [
     "三陽A5変", "加瀬4/6変", "NJｒ新書", "白水4/6",
 ]
 
-FORMAT_RANK_MAP = {}
-for idx, fmt_name in enumerate(FORMAT_ORDER_LIST):
-    norm_name = fmt_name.strip().replace("\u3000", "")
-    if norm_name and norm_name not in FORMAT_RANK_MAP:
-        FORMAT_RANK_MAP[norm_name] = idx
+# ★ 判型一覧表（① 判型別一覧表）専用の特定判型順
+# ご指定順：N新書｜I・G｜文庫｜NJｒ新書｜少年文庫｜ワイド｜A5｜B6
+FORMAT_LIST_CUSTOM_ORDER = [
+    "N新書",
+    "I・G",
+    "文庫",
+    "NJｒ新書",
+    "少年文庫",
+    "ワイド",
+    "A5",
+    "B6",
+]
 
-UNRANKED_FORMAT_RANK = len(FORMAT_ORDER_LIST) + 1
+# 表記ゆれ吸収用エイリアス（判型一覧表の特定順用）
+FORMAT_CUSTOM_ALIAS_MAP = {
+    "NJr新書": "NJｒ新書",
+    "少文": "少年文庫",
+    "B6ワイド版": "ワイド",
+}
+
+def _build_rank_map(order_list):
+    rank_map = {}
+    for idx, fmt_name in enumerate(order_list):
+        norm_name = fmt_name.strip().replace("\u3000", "")
+        if norm_name and norm_name not in rank_map:
+            rank_map[norm_name] = idx
+    return rank_map
+
+FORMAT_RANK_MAP = _build_rank_map(FORMAT_ORDER_LIST)
+FORMAT_CUSTOM_RANK_MAP = _build_rank_map(FORMAT_LIST_CUSTOM_ORDER)
+UNRANKED_FORMAT_RANK = 9999
 
 def clean_val(val):
     if val is None:
@@ -190,10 +215,13 @@ def format_teika_with_mark(teika_val, is_new_price: bool) -> str:
         return f"※{s}"
     return s
 
-def get_format_rank(fmt_val):
+def get_format_rank(fmt_val, use_custom=False):
     s = clean_val(fmt_val).replace("\u3000", "")
     if not s:
         return UNRANKED_FORMAT_RANK + 1
+    if use_custom:
+        canonical = FORMAT_CUSTOM_ALIAS_MAP.get(s, s)
+        return FORMAT_CUSTOM_RANK_MAP.get(canonical, UNRANKED_FORMAT_RANK)
     return FORMAT_RANK_MAP.get(s, UNRANKED_FORMAT_RANK)
 
 def format_umu_mark(val):
@@ -321,10 +349,14 @@ def sort_order_dataframe(df, group_type="publisher"):
     if df is None or len(df) == 0:
         return df
     work_df = df.copy()
-    work_df["_fmt_rank"] = work_df["判型"].apply(get_format_rank) if "判型" in work_df.columns else UNRANKED_FORMAT_RANK
+    is_format_mode = (group_type == "format")
+    work_df["_fmt_rank"] = (
+        work_df["判型"].apply(lambda x: get_format_rank(x, use_custom=is_format_mode))
+        if "判型" in work_df.columns else UNRANKED_FORMAT_RANK
+    )
     work_df["_due_sort"] = pd.to_datetime(work_df["納期"], errors="coerce") if "納期" in work_df.columns else pd.NaT
 
-    if group_type == "format":
+    if is_format_mode:
         sort_cols = ["_fmt_rank", "判型", "_due_sort", "出版社名"]
         asc_flags = [True, True, True, True]
     else:
@@ -420,7 +452,7 @@ def generate_order_pdf(df, table_mode="v2", group_type="publisher"):
     )
 
     mode_title = "受注一覧表②" if table_mode == "v2" else "受注一覧表③断裁用"
-    group_label_str = "出版社一覧表（納期順・判型順）" if group_type == "publisher" else "判型一覧表（判型順・納期順）"
+    group_label_str = "出版社一覧表（納期順・判型順）" if group_type == "publisher" else "判型一覧表（特定判型順・納期順）"
     elements = [
         Paragraph(f"<b>{mode_title}（{group_label_str}）</b>", title_style),
         Spacer(1, 4),
@@ -604,7 +636,7 @@ def generate_order_excel(df, table_mode="v2", group_type="publisher"):
 
     max_col_idx = len(available_top_cols)
     mode_title = "受注一覧表②" if table_mode == "v2" else "受注一覧表③断裁用"
-    group_title = "出版社一覧表（納期順・判型順）" if group_type == "publisher" else "判型一覧表（判型順・納期順）"
+    group_title = "出版社一覧表（納期順・判型順）" if group_type == "publisher" else "判型一覧表（特定判型順・納期順）"
 
     ws.append([f"{mode_title}（{group_title}）"])
     ws.cell(row=1, column=1).font = font_title
