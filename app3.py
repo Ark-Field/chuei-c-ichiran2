@@ -26,6 +26,9 @@ ROW1_HEIGHT_CM = 1.2
 ROW1_HEIGHT_PT = ROW1_HEIGHT_CM * CM_TO_PT
 TABLE_HEIGHT_30_ROWS = 1050  # 約30行を見渡せるテーブル高さ(px)
 
+NOKU_OPTIONS = ["", "上急", "上", "中急", "中", "下急", "下"]
+URGENT_NOKU_VALUES = {"上急", "中急", "下急"}
+
 # 文字幅（1文字あたり約14px換算）からピクセル幅へ変換するヘルパー
 def char_to_px(chars: float, min_px: int = 40, pad_px: int = 12) -> int:
     return max(min_px, int(round(chars * 14)) + pad_px)
@@ -137,7 +140,6 @@ APP_ID = 34  # DB対象アプリID
 # ==========================================
 # 4. 判型ソート順定義 ＆ 日付・文字列便利関数
 # ==========================================
-# 通常の判型ソート順（出版社一覧表で使用）
 FORMAT_ORDER_LIST = [
     "新書変", "新書", "文庫", "I・G", "Jr新", "少文", "単行", "判",
     "A4", "B4", "A5", "B5", "A6", "B6", "A7", "B7", "B20", "AB判",
@@ -150,8 +152,6 @@ FORMAT_ORDER_LIST = [
     "三陽A5変", "加瀬4/6変", "NJｒ新書", "白水4/6",
 ]
 
-# ★ 判型一覧表（① 判型別一覧表）専用の特定判型順
-# ご指定順：N新書｜I・G｜文庫｜NJｒ新書｜少年文庫｜ワイド｜A5｜B6
 FORMAT_LIST_CUSTOM_ORDER = [
     "N新書",
     "I・G",
@@ -163,7 +163,6 @@ FORMAT_LIST_CUSTOM_ORDER = [
     "B6",
 ]
 
-# 表記ゆれ吸収用エイリアス（判型一覧表の特定順用）
 FORMAT_CUSTOM_ALIAS_MAP = {
     "NJr新書": "NJｒ新書",
     "少文": "少年文庫",
@@ -205,6 +204,15 @@ def is_new_price_checked(val) -> bool:
         return val
     s = clean_val(val).lower()
     return s not in ["", "false", "0", "off", "なし", "✖無し"]
+
+def is_kannou_checked(val) -> bool:
+    """field-103（完納チェックボックス）がONかどうかを判定する"""
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (list, tuple, set)):
+        return any(clean_val(v) not in ["", "false", "0", "off"] for v in val)
+    s = clean_val(val).lower()
+    return s in ["true", "1", "on", "完", "checked", "yes"]
 
 def format_teika_with_mark(teika_val, is_new_price: bool) -> str:
     """定価の値に必要に応じて ※ を付与する"""
@@ -370,14 +378,14 @@ def sort_order_dataframe(df, group_type="publisher"):
     return work_df.drop(columns=["_fmt_rank", "_due_sort"], errors="ignore")
 
 # ==========================================
-# 共通先頭列順：受注番号｜納期｜納期2｜急ぎ｜見本日｜配本日｜出版社名
+# 共通先頭列順：受注番号｜納期｜納区｜完納｜見本日｜配本日｜出版社名
 # ③断裁用 列定義（内部キー・表示名・PDF幅pt・Excel幅）
 # ==========================================
 CUTTING_COLS_SPEC = [
     ("受注番号", "受注番号", 40, 11),
     ("納期", "納期", 28, 8),
-    ("納期2", "納期2", 26, 7.5),
-    ("急ぎ", "急ぎ", 22, 6.5),
+    ("納期2", "納区", 26, 7.5),
+    ("急ぎ", "完納", 22, 6.5),
     ("見本日", "見本日", 26, 7.5),
     ("配本日", "配本日", 26, 7.5),
     ("出版社名", "出版社名", 34, 10),
@@ -482,7 +490,7 @@ def generate_order_pdf(df, table_mode="v2", group_type="publisher"):
             "見本日", "配本日", "納期", "刷本日", "折本日", "無線日", "三方日", "仕上日", "納品日",
             "表紙日付", "カード日", "カバ日付", "帯日付"
         }
-        label_map = {c: c for c in available_top_cols}
+        label_map = {c: ("納区" if c == "納期2" else ("完納" if c == "急ぎ" else c)) for c in available_top_cols}
         confirm_cols_set = set()
     else:
         available_top_cols = [k for k, _, _, _ in CUTTING_COLS_SPEC if k in df.columns]
@@ -520,9 +528,8 @@ def generate_order_pdf(df, table_mode="v2", group_type="publisher"):
         row_heights = [20 if table_mode == "v3" else 19]
 
         for i, (_, row) in enumerate(sub_df.iterrows()):
-            val_102_check = str(row.get("納期2", ""))
-            val_103_check = str(row.get("急ぎ", ""))
-            is_urgent = (val_102_check == "確定" or val_103_check == "急")
+            val_102_check = clean_val(row.get("納期2", ""))
+            is_urgent = val_102_check in URGENT_NOKU_VALUES
 
             row_cells_1 = []
             for c in available_top_cols:
@@ -530,11 +537,13 @@ def generate_order_pdf(df, table_mode="v2", group_type="publisher"):
                     val_str = ""
                 elif c in date_cols_set:
                     val_str = format_date_pdf(row.get(c, ""))
+                elif c == "急ぎ":
+                    val_str = "完" if is_kannou_checked(row.get(c, "")) else ""
                 else:
                     raw_val = row.get(c, "")
                     val_str = clean_val(raw_val)
 
-                if is_urgent and (c in ["納期2", "急ぎ"]):
+                if is_urgent and c == "納期2":
                     row_cells_1.append(Paragraph(f"<b>{val_str}</b>", red_cell_style))
                 else:
                     row_cells_1.append(Paragraph(f"<b>{val_str}</b>", cell_style))
@@ -625,7 +634,7 @@ def generate_order_excel(df, table_mode="v2", group_type="publisher"):
             "見本日", "配本日", "納期", "刷本日", "折本日", "無線日", "三方日", "仕上日", "納品日",
             "表紙日付", "カード日", "カバ日付", "帯日付"
         }
-        label_map = {c: c for c in available_top_cols}
+        label_map = {c: ("納区" if c == "納期2" else ("完納" if c == "急ぎ" else c)) for c in available_top_cols}
         confirm_cols_set = set()
     else:
         available_top_cols = [k for k, _, _, _ in CUTTING_COLS_SPEC if k in df.columns]
@@ -672,9 +681,8 @@ def generate_order_excel(df, table_mode="v2", group_type="publisher"):
         sub_df = df[df[group_col] == g_val] if g_val else df
 
         for _, row in sub_df.iterrows():
-            val_102_check = str(row.get("納期2", ""))
-            val_103_check = str(row.get("急ぎ", ""))
-            is_urgent = (val_102_check == "確定" or val_103_check == "急")
+            val_102_check = clean_val(row.get("納期2", ""))
+            is_urgent = val_102_check in URGENT_NOKU_VALUES
 
             data_row_idx = current_row
             row_vals = []
@@ -683,6 +691,8 @@ def generate_order_excel(df, table_mode="v2", group_type="publisher"):
                     row_vals.append("")
                 elif c in date_cols_set:
                     row_vals.append(format_date_pdf(row.get(c, "")))
+                elif c == "急ぎ":
+                    row_vals.append("完" if is_kannou_checked(row.get(c, "")) else "")
                 else:
                     raw_val = row.get(c, "")
                     row_vals.append(clean_val(raw_val))
@@ -692,7 +702,7 @@ def generate_order_excel(df, table_mode="v2", group_type="publisher"):
             for col_i in range(1, max_col_idx + 1):
                 col_key = available_top_cols[col_i - 1]
                 cell = ws.cell(row=data_row_idx, column=col_i)
-                cell.font = font_red_cell if (is_urgent and col_key in ["納期2", "急ぎ"]) else font_cell
+                cell.font = font_red_cell if (is_urgent and col_key == "納期2") else font_cell
                 if is_urgent:
                     cell.fill = fill_urgent
                 cell.border = border_thin
@@ -881,11 +891,10 @@ def build_master_df(records, exclude_iwa: bool) -> pd.DataFrame:
         detail_url = f"{POCKET_BASE_URL}/apps/{APP_ID}/records/{rec_id}/detail" if rec_id and rec_id.lower() != "none" else ""
 
         val_102 = clean_val(r.get("field-102", ""))
-        if val_102 not in ["", "確定", "上旬", "中旬", "下旬"]:
+        if val_102 not in NOKU_OPTIONS:
             val_102 = ""
-        val_103 = clean_val(r.get("field-103", ""))
-        if val_103 not in ["", "急"]:
-            val_103 = ""
+
+        val_103 = "完" if is_kannou_checked(r.get("field-103")) else ""
 
         sub_90 = r.get("field-90", [])
         sub_91 = r.get("field-91", [])
@@ -965,8 +974,15 @@ if "master_df_baseline" not in st.session_state or st.session_state.get("master_
     st.session_state["master_df_current"] = sort_order_dataframe(df_master.copy(), group_type=current_group_type)
     st.session_state["master_sig"] = data_signature
 
+def prepare_editor_df(df: pd.DataFrame, view_cols: list[str]) -> pd.DataFrame:
+    """data_editor 表示用に '急ぎ'（完納）列を bool 型へ変換する"""
+    sub = df[view_cols].copy()
+    if "急ぎ" in sub.columns:
+        sub["急ぎ"] = sub["急ぎ"].apply(is_kannou_checked)
+    return sub
+
 def get_compact_2char_column_config() -> dict:
-    """画面表示ラベルを2文字表現に簡素化し、書名10文字幅・備考20文字幅（倍幅）に設定した column_config"""
+    """画面表示ラベルを簡素化し、書名10文字幅・備考20文字幅（倍幅）に設定した column_config"""
     return {
         "_row_key": None,
         "_record_idx": None,
@@ -993,15 +1009,15 @@ def get_compact_2char_column_config() -> dict:
             pinned=True,
         ),
         "納期2": st.column_config.SelectboxColumn(
-            "納2",
-            options=["", "確定", "上旬", "中旬", "下旬"],
-            width=char_to_px(2.5, min_px=56),
+            "納区",
+            options=NOKU_OPTIONS,
+            width=char_to_px(2.5, min_px=62),
             pinned=True,
         ),
-        "急ぎ": st.column_config.SelectboxColumn(
-            "急ぎ",
-            options=["", "急"],
-            width=char_to_px(2.0, min_px=46),
+        "急ぎ": st.column_config.CheckboxColumn(
+            "完納",
+            help="完納チェック（ONで「完」として保存）",
+            width=char_to_px(2.0, min_px=48),
             pinned=True,
         ),
         "見本日": st.column_config.TextColumn(
@@ -1040,12 +1056,12 @@ def get_compact_2char_column_config() -> dict:
             width=char_to_px(2.5, min_px=50),
             pinned=True,
         ),
-        # タブ①：資材・納入日系（2文字表現・2.5文字幅）
+        # タブ①：資材・納入日系
         "表紙日付": st.column_config.TextColumn("表紙", width=char_to_px(2.5, min_px=52), help="表紙日付（1126, 125, 11/26）"),
         "カード日": st.column_config.TextColumn("カド", width=char_to_px(2.5, min_px=52), help="カード日（1126, 125, 11/26）"),
         "カバ日付": st.column_config.TextColumn("カバ", width=char_to_px(2.5, min_px=52), help="カバー日付（1126, 125, 11/26）"),
         "帯日付": st.column_config.TextColumn("帯日", width=char_to_px(2.5, min_px=52), help="帯日付（1126, 125, 11/26）"),
-        # タブ②：工程・製造日系（2文字表現・2.5文字幅）
+        # タブ②：工程・製造日系
         "刷本日": st.column_config.TextColumn("刷本", width=char_to_px(2.5, min_px=52), help="刷本日（1126, 125, 11/26）"),
         "折本日": st.column_config.TextColumn("折本", width=char_to_px(2.5, min_px=52), help="折本日（1126, 125, 11/26）"),
         "無線日": st.column_config.TextColumn("無線", width=char_to_px(2.5, min_px=52), help="無線日（1126, 125, 11/26）"),
@@ -1077,6 +1093,11 @@ def sync_tab_edits_to_master(edited_sub_df: pd.DataFrame, editable_cols: list[st
                     errors.append(f"受注 {ord_label} [{col}]: {err}")
                 else:
                     master_curr.at[m_idx, col] = parsed_d.strftime("%m/%d") if parsed_d else ""
+            elif col == "急ぎ":
+                master_curr.at[m_idx, col] = "完" if is_kannou_checked(raw_v) else ""
+            elif col == "納期2":
+                v_clean = clean_val(raw_v)
+                master_curr.at[m_idx, col] = v_clean if v_clean in NOKU_OPTIONS else ""
             else:
                 master_curr.at[m_idx, col] = clean_val(raw_v)
 
@@ -1085,7 +1106,6 @@ def sync_tab_edits_to_master(edited_sub_df: pd.DataFrame, editable_cols: list[st
 
 def apply_auto_diff_save(tab_mode: str):
     """
-    問題なく動いていたコードと同一の payload 構造（field-2 必須＋field-90・field-91 両方送信）で
     変更行だけを自動検知して @ポケット API へ保存する。
     """
     base_df = st.session_state["master_df_baseline"]
@@ -1147,12 +1167,17 @@ def apply_auto_diff_save(tab_mode: str):
             if sub_91_id:
                 sub_91_item["Id"] = sub_91_id
 
+            noku_val = clean_val(row.get("納期2", ""))
+            if noku_val not in NOKU_OPTIONS:
+                noku_val = ""
+            kannou_val = "完" if is_kannou_checked(row.get("急ぎ", "")) else ""
+
             payload = {
                 "field-2": clean_val(row.get("受注番号", "")),
                 "field-54": date_to_api_str(row.get("見本日")),
                 "field-56": date_to_api_str(row.get("配本日")),
-                "field-102": clean_val(row.get("納期2", "")),
-                "field-103": clean_val(row.get("急ぎ", "")),
+                "field-102": noku_val,
+                "field-103": kannou_val,
                 "field-28": clean_val(row.get("刷数", "")),
                 "field-51": date_to_api_str(row.get("刷本日")),
                 "field-45": clean_val(row.get("備考", "")),
@@ -1185,11 +1210,11 @@ if len(curr_master) > 0:
         "✂️ ③ 受注一覧表/断裁一覧表・閲覧/印刷"
     ])
 
-    # --- タブ①：資材・納入日系（保存ボタンを上部に配置＋約30行表示） ---
+    # --- タブ①：資材・納入日系 ---
     with tab_mat:
         mat_date_cols = ["表紙日付", "カード日", "カバ日付", "帯日付"]
         mat_view_cols = fixed_cols + ["判型", "書名", "製本数"] + mat_date_cols + ["備考"]
-        mat_df = curr_master[mat_view_cols].copy()
+        mat_df = prepare_editor_df(curr_master, mat_view_cols)
 
         act_c1, act_c2, act_c3 = st.columns([1.8, 1.5, 4.7])
         with act_c1:
@@ -1221,11 +1246,11 @@ if len(curr_master) > 0:
             else:
                 apply_auto_diff_save("material")
 
-    # --- タブ②：工程・製造日系（保存ボタンを上部に配置＋約30行表示） ---
+    # --- タブ②：工程・製造日系 ---
     with tab_proc:
         proc_date_cols = ["刷本日", "折本日", "無線日", "三方日", "仕上日", "納品日"]
         proc_view_cols = fixed_cols + ["判型", "書名", "製本数"] + proc_date_cols + ["備考"]
-        proc_df = curr_master[proc_view_cols].copy()
+        proc_df = prepare_editor_df(curr_master, proc_view_cols)
 
         p_act_c1, p_act_c2, p_act_c3 = st.columns([1.8, 1.5, 4.7])
         with p_act_c1:
@@ -1310,8 +1335,8 @@ if len(curr_master) > 0:
             ),
             "受注番号": st.column_config.TextColumn("受注", disabled=True, width=70, pinned=True),
             "納期": st.column_config.TextColumn("納期", disabled=True, width=56, pinned=True),
-            "納期2": st.column_config.TextColumn("納2", disabled=True, width=56),
-            "急ぎ": st.column_config.TextColumn("急ぎ", disabled=True, width=50),
+            "納期2": st.column_config.TextColumn("納区", disabled=True, width=62),
+            "急ぎ": st.column_config.TextColumn("完納", disabled=True, width=50),
             "見本日": st.column_config.TextColumn("見本", disabled=True, width=56),
             "配本日": st.column_config.TextColumn("配本", disabled=True, width=56),
             "出版社名": st.column_config.TextColumn("出版", disabled=True, width=70),
