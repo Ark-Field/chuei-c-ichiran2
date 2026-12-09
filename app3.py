@@ -57,7 +57,7 @@ bold_table_css = """
     }
 """
 
-# [変更] サイドバー開閉ボタン（「＞」）を常に表示させるCSS
+# サイドバー開閉ボタン（「＞」）を常に表示させるCSS
 base_header_css = """
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
@@ -1374,7 +1374,8 @@ if len(curr_master) > 0:
             )
 
         cut_cols = ["詳細"] + [k for k, _, _, _ in CUTTING_COLS_SPEC if k in curr_master.columns] + ["備考"]
-        cut_df = filter_df_for_export(curr_master[cut_cols].copy(), table_mode="v3")
+        # [変更] タブ③画面表示は資材有無で絞り込まず全件表示
+        cut_df = curr_master[cut_cols].copy()
 
         cut_col_cfg = {
             "詳細": st.column_config.LinkColumn(
@@ -1406,6 +1407,6 @@ if len(curr_master) > 0:
                 hide_index=True,
             )
         else:
-            st.info("ℹ️ 表紙・カード・カバー・帯のいずれかに該当する断裁対象レコードはありません。")
+            st.info("ℹ️ 表示対象のデータがありません。")
 else:
     st.warning("⚠️ 条件に一致するデータが見つかりませんでした。")
