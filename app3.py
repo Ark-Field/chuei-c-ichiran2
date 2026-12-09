@@ -861,7 +861,7 @@ with st.sidebar:
     elif parsed_end and clean_val(end_text_raw) != parsed_end.strftime("%Y/%m/%d"):
         st.caption(f"↳ 終了日認識: **{parsed_end.strftime('%Y/%m/%d')}**")
 
-    publisher_input = st.text_input("📖 出版社名で絞り込み（部分一致）", value="岩波", key="unified_pub")
+    publisher_input = st.text_input("📖 出版社名で絞り込み（部分一致）", value="", key="unified_pub")
     exclude_iwanami = st.checkbox("「岩波」を含む出版社（岩波〇〇など）をすべて除外する", value=False, key="unified_exc_iwanami")
 
     st.markdown("---")
