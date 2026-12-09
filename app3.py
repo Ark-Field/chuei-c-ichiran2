@@ -57,17 +57,30 @@ bold_table_css = """
     }
 """
 
-# [変更] フルスクリーン時も左側の検索サイドバー（stSidebar）は非表示にしない
+# [変更] サイドバー開閉ボタン（「＞」）を常に表示させるCSS
+base_header_css = """
+    #MainMenu {visibility: hidden;}
+    footer {visibility: hidden;}
+    [data-testid="stHeader"] {
+        background: transparent !important;
+        pointer-events: none;
+    }
+    [data-testid="stHeader"] button,
+    [data-testid="stSidebarCollapsedControl"],
+    [data-testid="collapsedControl"] {
+        pointer-events: auto !important;
+        visibility: visible !important;
+        display: inline-flex !important;
+    }
+"""
+
 if st.session_state["fullscreen_mode"]:
     dynamic_layout_css = f"""
         <style>
-        #MainMenu {{visibility: hidden;}}
-        footer {{visibility: hidden;}}
-        header {{visibility: hidden;}}
-        [data-testid="stHeader"] {{display: none !important;}}
+        {base_header_css}
         [data-testid="stMainBlockContainer"] {{
             max-width: 100% !important;
-            padding-top: 0.75rem !important;
+            padding-top: 1.5rem !important;
             padding-right: 1.5rem !important;
             padding-left: 1.5rem !important;
         }}
@@ -78,9 +91,7 @@ if st.session_state["fullscreen_mode"]:
 else:
     dynamic_layout_css = f"""
         <style>
-        #MainMenu {{visibility: hidden;}}
-        footer {{visibility: hidden;}}
-        header {{visibility: hidden;}}
+        {base_header_css}
         .stApp {{ background-color: #F8FAFC; }}
         {bold_table_css}
         </style>
