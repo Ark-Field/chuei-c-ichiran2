@@ -57,6 +57,7 @@ bold_table_css = """
     }
 """
 
+# [変更] フルスクリーン時も左側の検索サイドバー（stSidebar）は非表示にしない
 if st.session_state["fullscreen_mode"]:
     dynamic_layout_css = f"""
         <style>
@@ -64,7 +65,6 @@ if st.session_state["fullscreen_mode"]:
         footer {{visibility: hidden;}}
         header {{visibility: hidden;}}
         [data-testid="stHeader"] {{display: none !important;}}
-        [data-testid="stSidebar"] {{display: none !important;}}
         [data-testid="stMainBlockContainer"] {{
             max-width: 100% !important;
             padding-top: 0.75rem !important;
@@ -530,7 +530,6 @@ def generate_order_pdf(df, table_mode="v2", group_type="publisher"):
         for i, (_, row) in enumerate(sub_df.iterrows()):
             val_102_check = clean_val(row.get("納期2", ""))
             is_urgent = val_102_check in URGENT_NOKU_VALUES
-            # [変更] フィールド17（折請求受）チェック状態を取得
             is_折請求受 = is_new_price_checked(row.get("_折請求受", False))
 
             row_cells_1 = []
@@ -563,11 +562,9 @@ def generate_order_pdf(df, table_mode="v2", group_type="publisher"):
             row_1_idx = 1 + (i * 2)
             memo_row_idx = row_1_idx + 1
 
-            # [変更] 1行目：急ぎ（上急・中急・下急）なら赤系網掛け
             if is_urgent:
                 t_style.append(("BACKGROUND", (0, row_1_idx), (-1, row_1_idx), colors.HexColor("#FEE2E2")))
 
-            # [変更] 2行目（備考行）：折請求受（field-17）ONなら薄いブルー、OFFで急ぎなら赤、それ以外はグレー
             if is_折請求受:
                 t_style.append(("BACKGROUND", (0, memo_row_idx), (-1, memo_row_idx), colors.HexColor("#DBEAFE")))
             elif is_urgent:
@@ -608,7 +605,6 @@ def generate_order_excel(df, table_mode="v2", group_type="publisher"):
 
     fill_header = PatternFill(start_color="1E3A8A", end_color="1E3A8A", fill_type="solid")
     fill_urgent = PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid")
-    # [変更] フィールド17（折請求受）用の薄いブルー背景
     fill_折請求受 = PatternFill(start_color="DBEAFE", end_color="DBEAFE", fill_type="solid")
     fill_memo = PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid")
 
@@ -693,7 +689,6 @@ def generate_order_excel(df, table_mode="v2", group_type="publisher"):
         for _, row in sub_df.iterrows():
             val_102_check = clean_val(row.get("納期2", ""))
             is_urgent = val_102_check in URGENT_NOKU_VALUES
-            # [変更] フィールド17（折請求受）チェック状態を取得
             is_折請求受 = is_new_price_checked(row.get("_折請求受", False))
 
             data_row_idx = current_row
@@ -711,7 +706,6 @@ def generate_order_excel(df, table_mode="v2", group_type="publisher"):
 
             ws.append(row_vals)
             ws.row_dimensions[data_row_idx].height = ROW1_HEIGHT_PT
-            # [変更] 1行目：急ぎなら赤背景
             for col_i in range(1, max_col_idx + 1):
                 col_key = available_top_cols[col_i - 1]
                 cell = ws.cell(row=data_row_idx, column=col_i)
@@ -728,7 +722,6 @@ def generate_order_excel(df, table_mode="v2", group_type="publisher"):
             ws.merge_cells(start_row=memo_row_idx, start_column=1, end_row=memo_row_idx, end_column=max_col_idx)
             ws.row_dimensions[memo_row_idx].height = 64
 
-            # [変更] 2行目（備考行）：折請求受ONなら薄いブルー、OFFで急ぎなら赤、それ以外はグレー
             memo_fill_target = (
                 fill_折請求受 if is_折請求受 else (fill_urgent if is_urgent else fill_memo)
             )
@@ -939,7 +932,6 @@ def build_master_df(records, exclude_iwa: bool) -> pd.DataFrame:
 
         val_103 = "完" if is_kannou_checked(r.get("field-103")) else ""
 
-        # [変更] フィールド17（折請求受）チェックボックスを保持
         is_折請求受 = is_new_price_checked(r.get("field-17"))
 
         sub_90 = r.get("field-90", [])
