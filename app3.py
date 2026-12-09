@@ -821,7 +821,7 @@ if "api_records" not in st.session_state or url_order_no:
         )
 
 # ==========================================
-# 6. サイドバー（検索条件の設定）
+# 6. サイドバー（検索条件の設定：0000/00/00 テキスト入力対応）
 # ==========================================
 with st.sidebar:
     st.header("⚙️ 検索条件の設定")
@@ -835,8 +835,31 @@ with st.sidebar:
     else:
         init_end = date(today_date.year, today_date.month + 1, 1) - timedelta(days=1)
 
-    t1_start = st.date_input("期間（開始）", value=init_start, key="unified_s")
-    t1_end = st.date_input("期間（終了）", value=init_end, key="unified_e")
+    start_text_raw = st.text_input(
+        "期間（開始） [YYYY/MM/DD または MM/DD]",
+        value=init_start.strftime("%Y/%m/%d"),
+        placeholder="例: 2026/12/12 または 12/12",
+        key="unified_s_text",
+    )
+    end_text_raw = st.text_input(
+        "期間（終了） [YYYY/MM/DD または MM/DD]",
+        value=init_end.strftime("%Y/%m/%d"),
+        placeholder="例: 2026/12/31 または 12/31",
+        key="unified_e_text",
+    )
+
+    parsed_start, err_start = parse_short_date(start_text_raw, ref_date=today_date)
+    parsed_end, err_end = parse_short_date(end_text_raw, ref_date=today_date)
+
+    if err_start:
+        st.warning(f"⚠️ 開始日: {err_start}")
+    elif parsed_start and clean_val(start_text_raw) != parsed_start.strftime("%Y/%m/%d"):
+        st.caption(f"↳ 開始日認識: **{parsed_start.strftime('%Y/%m/%d')}**")
+
+    if err_end:
+        st.warning(f"⚠️ 終了日: {err_end}")
+    elif parsed_end and clean_val(end_text_raw) != parsed_end.strftime("%Y/%m/%d"):
+        st.caption(f"↳ 終了日認識: **{parsed_end.strftime('%Y/%m/%d')}**")
 
     publisher_input = st.text_input("📖 出版社名で絞り込み（部分一致）", value="岩波", key="unified_pub")
     exclude_iwanami = st.checkbox("「岩波」を含む出版社（岩波〇〇など）をすべて除外する", value=False, key="unified_exc_iwanami")
@@ -854,15 +877,18 @@ with st.sidebar:
     search_clicked = st.button("🔄 検索実行", type="primary", key="unified_btn", use_container_width=True)
 
 if search_clicked:
-    st.query_params.clear()
-    with st.spinner("@ポケットからデータを取得中..."):
-        st.session_state["api_records"] = fetch_pocket_records(
-            start_date=t1_start,
-            end_date=t1_end,
-            target_publisher=publisher_input if publisher_input else None,
-            date_field=target_date_field
-        )
-    st.rerun()
+    if err_start or err_end:
+        st.sidebar.error("❌ 日付の形式が正しくないため検索を実行できません。入力値を確認してください。")
+    else:
+        st.query_params.clear()
+        with st.spinner("@ポケットからデータを取得中..."):
+            st.session_state["api_records"] = fetch_pocket_records(
+                start_date=parsed_start,
+                end_date=parsed_end,
+                target_publisher=publisher_input if publisher_input else None,
+                date_field=target_date_field
+            )
+        st.rerun()
 
 # ==========================================
 # 7. マスターデータ構築（全項目保持・変更差分同期用）
@@ -928,7 +954,7 @@ def build_master_df(records, exclude_iwa: bool) -> pd.DataFrame:
             "判型": clean_val(r.get("field-23", "")),
             "書名": clean_val(r.get("field-13", "")),
             "製本数": clean_val(r.get("field-4", "")),
-            # タブ①：資材・納入日系
+            # タブ①：資材・納入日系（刷本日を含む）
             "表紙日付": format_mmdd(rec_91.get("field-91_1")),
             "カード日": format_mmdd(rec_91.get("field-91_9")),
             "カバ日付": format_mmdd(rec_91.get("field-91_5")),
@@ -982,7 +1008,7 @@ def prepare_editor_df(df: pd.DataFrame, view_cols: list[str]) -> pd.DataFrame:
     return sub
 
 def get_compact_2char_column_config() -> dict:
-    """画面表示ラベルを簡素化し、書名10文字幅・備考20文字幅（倍幅）に設定した column_config"""
+    """画面表示ラベルを簡素化し、書名22文字幅・備考20文字幅に設定した column_config"""
     return {
         "_row_key": None,
         "_record_idx": None,
@@ -1047,7 +1073,7 @@ def get_compact_2char_column_config() -> dict:
         "書名": st.column_config.TextColumn(
             "書名",
             disabled=True,
-            width=char_to_px(10.0, min_px=152),
+            width=char_to_px(22.0, min_px=320),
             pinned=True,
         ),
         "製本数": st.column_config.TextColumn(
@@ -1056,19 +1082,19 @@ def get_compact_2char_column_config() -> dict:
             width=char_to_px(2.5, min_px=50),
             pinned=True,
         ),
-        # タブ①：資材・納入日系
+        # タブ①・②共通/個別日付列
+        "刷本日": st.column_config.TextColumn("刷本", width=char_to_px(2.5, min_px=52), help="刷本日（1126, 125, 11/26）"),
         "表紙日付": st.column_config.TextColumn("表紙", width=char_to_px(2.5, min_px=52), help="表紙日付（1126, 125, 11/26）"),
         "カード日": st.column_config.TextColumn("カド", width=char_to_px(2.5, min_px=52), help="カード日（1126, 125, 11/26）"),
         "カバ日付": st.column_config.TextColumn("カバ", width=char_to_px(2.5, min_px=52), help="カバー日付（1126, 125, 11/26）"),
         "帯日付": st.column_config.TextColumn("帯日", width=char_to_px(2.5, min_px=52), help="帯日付（1126, 125, 11/26）"),
         # タブ②：工程・製造日系
-        "刷本日": st.column_config.TextColumn("刷本", width=char_to_px(2.5, min_px=52), help="刷本日（1126, 125, 11/26）"),
         "折本日": st.column_config.TextColumn("折本", width=char_to_px(2.5, min_px=52), help="折本日（1126, 125, 11/26）"),
         "無線日": st.column_config.TextColumn("無線", width=char_to_px(2.5, min_px=52), help="無線日（1126, 125, 11/26）"),
         "三方日": st.column_config.TextColumn("三方", width=char_to_px(2.5, min_px=52), help="三方日（1126, 125, 11/26）"),
         "仕上日": st.column_config.TextColumn("仕上", width=char_to_px(2.5, min_px=52), help="仕上日（1126, 125, 11/26）"),
         "納品日": st.column_config.TextColumn("納品", width=char_to_px(2.5, min_px=52), help="納品日（1126, 125, 11/26）"),
-        # 備考（20文字幅・倍サイズ）
+        # 備考（20文字幅）
         "備考": st.column_config.TextColumn("備考", width=char_to_px(20.0, min_px=292)),
     }
 
@@ -1112,7 +1138,7 @@ def apply_auto_diff_save(tab_mode: str):
     curr_df = st.session_state["master_df_current"]
 
     if tab_mode == "material":
-        watched_cols = ["納期2", "急ぎ", "見本日", "配本日", "表紙日付", "カード日", "カバ日付", "帯日付", "備考"]
+        watched_cols = ["納期2", "急ぎ", "見本日", "配本日", "刷本日", "表紙日付", "カード日", "カバ日付", "帯日付", "備考"]
     else:
         watched_cols = ["納期2", "急ぎ", "見本日", "配本日", "刷本日", "折本日", "無線日", "三方日", "仕上日", "納品日", "備考"]
 
@@ -1205,14 +1231,14 @@ if len(curr_master) > 0:
     col_cfg = get_compact_2char_column_config()
 
     tab_mat, tab_proc, tab_cut = st.tabs([
-        "📦 ① 表紙・カード・カバー・帯/日付更新",
+        "📦 ① 刷本・表紙・カード・カバー・帯/日付更新",
         "⚙️ ② 刷本・折本・無線・三方・仕上/日付更新",
         "✂️ ③ 受注一覧表/断裁一覧表・閲覧/印刷"
     ])
 
-    # --- タブ①：資材・納入日系 ---
+    # --- タブ①：資材・納入日系（刷本日を含む） ---
     with tab_mat:
-        mat_date_cols = ["表紙日付", "カード日", "カバ日付", "帯日付"]
+        mat_date_cols = ["刷本日", "表紙日付", "カード日", "カバ日付", "帯日付"]
         mat_view_cols = fixed_cols + ["判型", "書名", "製本数"] + mat_date_cols + ["備考"]
         mat_df = prepare_editor_df(curr_master, mat_view_cols)
 
@@ -1341,7 +1367,7 @@ if len(curr_master) > 0:
             "配本日": st.column_config.TextColumn("配本", disabled=True, width=56),
             "出版社名": st.column_config.TextColumn("出版", disabled=True, width=70),
             "判型": st.column_config.TextColumn("判型", disabled=True, width=56),
-            "書名": st.column_config.TextColumn("書名", disabled=True, width=char_to_px(10.0, min_px=152)),
+            "書名": st.column_config.TextColumn("書名", disabled=True, width=char_to_px(22.0, min_px=320)),
             "備考": st.column_config.TextColumn("備考", disabled=True, width=char_to_px(20.0, min_px=292)),
         }
 
